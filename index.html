@@ -124,6 +124,26 @@
   .sample-item .t { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
   .sample-item audio { height: 36px; }
 
+  /* ---------- New unseen-speaker demo ---------- */
+  .btn.unseen-speaker.active {
+    background: var(--accent); border-color: var(--accent);
+    box-shadow: 0 3px 10px rgba(232,133,61,.35);
+  }
+  .unseen-text-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 22px; }
+  .unseen-text-grid .text-box { margin-top: 0; }
+  .unseen-text-grid .text-box.reference { background: #fafbff; border-left-color: #aab0c7; }
+  .unseen-players { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 24px; }
+  .unseen-player.zero-shot { border-color: #d8bd8f; background: #fffaf2; }
+  .unseen-player.steered { border-color: var(--primary); background: #f4f5ff; }
+  .badge.zero { background: var(--accent); color: #fff; }
+  .unseen-sample-section { margin-top: 18px; }
+  .unseen-sample-section:first-child { margin-top: 0; }
+  .unseen-sample-section h3 { font-size: 14px; margin-bottom: 9px; color: var(--primary-dark); }
+  .unseen-alpha-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 860px) {
+    .unseen-text-grid, .unseen-players, .unseen-alpha-grid { grid-template-columns: 1fr; }
+  }
+
   footer { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0 30px; }
 </style>
 </head>
@@ -161,15 +181,65 @@
     </div>
   </section>
 
+  <!-- ================= New unseen-speaker Demo ================= -->
+  <section id="unseen-demo">
+    <h2><span class="num">3</span>Unseen Speaker Demos</h2>
+    <div class="card">
+      <div class="control-label">Reference Speaker</div>
+      <div class="btn-row" id="unseenSpeakerButtons"></div>
+
+      <div class="control-label">Timbre Attribute</div>
+      <div class="btn-row" id="unseenAttrButtons"></div>
+
+      <div class="control-label">Steering Strength α</div>
+      <div class="alpha-wrap">
+        <div class="alpha-head">
+          <span class="alpha-value" id="unseenAlphaValue">α = 3</span>
+          <span class="alpha-desc" id="unseenAttributeDesc">—</span>
+        </div>
+        <input type="range" id="unseenAlphaSlider" min="2" max="4" step="1" value="3">
+        <div class="alpha-ticks"><span>2</span><span>3</span><span>4</span></div>
+      </div>
+
+      <div class="unseen-text-grid">
+        <div class="text-box reference">
+          <span class="text-label">Reference Transcript</span>
+          <span id="unseenReferenceText">—</span>
+        </div>
+        <div class="text-box">
+          <span class="text-label">Synthesized Text</span>
+          <span id="unseenSampleText">—</span>
+        </div>
+      </div>
+
+      <div class="unseen-players">
+        <div class="player-box unseen-player">
+          <div class="p-label"><b>Reference</b><span class="badge ref">input recording</span></div>
+          <audio id="unseenRefPlayer" controls preload="auto"></audio>
+        </div>
+        <div class="player-box unseen-player zero-shot">
+          <div class="p-label"><b>ICL Zero-shot</b><span class="badge zero">α = 0</span></div>
+          <audio id="unseenZeroShotPlayer" controls preload="auto"></audio>
+        </div>
+        <div class="player-box unseen-player steered">
+          <div class="p-label"><b>Steered</b><span class="badge steered" id="unseenSteerBadge">α = 3</span></div>
+          <audio id="unseenSteerPlayer" controls preload="auto"></audio>
+        </div>
+      </div>
+
+      <div class="all-samples">
+        <details>
+          <summary>▶ Browse reference, zero-shot, and all 7 attributes × α = 2–4</summary>
+          <div id="unseenSampleGrid"></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
   <!-- ================= Demo ================= -->
   <section id="demo">
-    <h2><span class="num">3</span>Audio Demos</h2>
+    <h2><span class="num">4</span>More Demos</h2>
     <div class="card">
-      <p style="font-size:14.5px; color:var(--muted);">
-        Select a timbre attribute, then drag the slider to control the steering strength α.
-        All samples are synthesized by a frozen Qwen3-TTS backbone with only the speaker embedding steered at inference time.
-      </p>
-
       <div class="control-label">Timbre Attribute</div>
       <div class="btn-row" id="attrButtons"></div>
 
@@ -213,6 +283,160 @@
 </div>
 
 <script>
+// New p329 / p347 demo
+const UNSEEN_SPEAKERS = {
+  p329: {
+    name: "p329",
+    gender: "Female",
+    utt: "000045",
+    base: "demo/unseen_speakers/p329",
+    referenceText: "It's been very exciting, very challenging, and a privilege.",
+    targetText: "The actual primary rainbow observed is said to be the effect of super-imposition of a number of bows."
+  },
+  p347: {
+    name: "p347",
+    gender: "Male",
+    utt: "000090",
+    base: "demo/unseen_speakers/p347",
+    referenceText: "The Greeks used to imagine that it was a sign from the gods to foretell war or heavy rain.",
+    targetText: "Let's hope it's an investment in the future."
+  }
+};
+
+const UNSEEN_ATTRIBUTES = ["Bright", "Coarse", "Low", "Magnetic", "Pure", "Slim", "Thin"];
+const UNSEEN_ALPHAS = [2, 3, 4];
+
+let unseenSpeaker = "p329";
+let unseenAttr = "Bright";
+let unseenAlpha = 3;
+
+const unseenSpeakerButtons = document.getElementById("unseenSpeakerButtons");
+const unseenAttrButtons = document.getElementById("unseenAttrButtons");
+const unseenSlider = document.getElementById("unseenAlphaSlider");
+const unseenAlphaValue = document.getElementById("unseenAlphaValue");
+const unseenAttributeDesc = document.getElementById("unseenAttributeDesc");
+const unseenSteerBadge = document.getElementById("unseenSteerBadge");
+const unseenReferenceText = document.getElementById("unseenReferenceText");
+const unseenSampleText = document.getElementById("unseenSampleText");
+const unseenRefPlayer = document.getElementById("unseenRefPlayer");
+const unseenZeroShotPlayer = document.getElementById("unseenZeroShotPlayer");
+const unseenSteerPlayer = document.getElementById("unseenSteerPlayer");
+const unseenSampleGrid = document.getElementById("unseenSampleGrid");
+
+function unseenSteeredPath(speaker, attr, alpha) {
+  return `${UNSEEN_SPEAKERS[speaker].base}/${attr}_alpha_${alpha}.wav`;
+}
+
+function renderUnseenSpeakerButtons() {
+  unseenSpeakerButtons.innerHTML = "";
+  Object.values(UNSEEN_SPEAKERS).forEach(speaker => {
+    const button = document.createElement("button");
+    button.className = "btn unseen-speaker" + (speaker.name === unseenSpeaker ? " active" : "");
+    button.textContent = `${speaker.gender === "Female" ? "♀" : "♂"} ${speaker.name} · ${speaker.gender}`;
+    button.onclick = () => {
+      unseenSpeaker = speaker.name;
+      renderUnseenAll();
+    };
+    unseenSpeakerButtons.appendChild(button);
+  });
+}
+
+function renderUnseenAttrButtons() {
+  unseenAttrButtons.innerHTML = "";
+  UNSEEN_ATTRIBUTES.forEach(attr => {
+    const button = document.createElement("button");
+    button.className = "btn" + (attr === unseenAttr ? " active" : "");
+    button.textContent = attr;
+    button.onclick = () => {
+      unseenAttr = attr;
+      renderUnseenAll();
+    };
+    unseenAttrButtons.appendChild(button);
+  });
+}
+
+function renderUnseenPlayers() {
+  const speaker = UNSEEN_SPEAKERS[unseenSpeaker];
+  unseenAlphaValue.textContent = `α = ${unseenAlpha}`;
+  unseenAttributeDesc.textContent = `${speaker.name} · ${unseenAttr}`;
+  unseenSteerBadge.textContent = `α = ${unseenAlpha} · ${unseenAttr}`;
+  unseenReferenceText.textContent = speaker.referenceText;
+  unseenSampleText.textContent = speaker.targetText;
+  unseenRefPlayer.src = `${speaker.base}/reference.wav`;
+  unseenZeroShotPlayer.src = `${speaker.base}/zero_shot.wav`;
+  unseenSteerPlayer.src = unseenSteeredPath(unseenSpeaker, unseenAttr, unseenAlpha);
+  unseenRefPlayer.load();
+  unseenZeroShotPlayer.load();
+  unseenSteerPlayer.load();
+}
+
+function createUnseenAudioItem(title, src) {
+  const item = document.createElement("div");
+  item.className = "sample-item";
+  const titleNode = document.createElement("div");
+  titleNode.className = "t";
+  titleNode.textContent = title;
+  const audio = document.createElement("audio");
+  audio.controls = true;
+  audio.preload = "none";
+  audio.src = src;
+  item.append(titleNode, audio);
+  return item;
+}
+
+function renderUnseenGrid() {
+  const speaker = UNSEEN_SPEAKERS[unseenSpeaker];
+  unseenSampleGrid.innerHTML = "";
+
+  const baseline = document.createElement("div");
+  baseline.className = "unseen-sample-section";
+  baseline.innerHTML = "<h3>Reference / ICL zero-shot</h3>";
+  const baselineGrid = document.createElement("div");
+  baselineGrid.className = "sample-grid";
+  baselineGrid.append(
+    createUnseenAudioItem(`Reference · ${speaker.name} / ${speaker.utt}`, `${speaker.base}/reference.wav`),
+    createUnseenAudioItem("ICL zero-shot · α = 0", `${speaker.base}/zero_shot.wav`)
+  );
+  baseline.appendChild(baselineGrid);
+  unseenSampleGrid.appendChild(baseline);
+
+  UNSEEN_ATTRIBUTES.forEach(attr => {
+    const section = document.createElement("div");
+    section.className = "unseen-sample-section";
+    const heading = document.createElement("h3");
+    heading.textContent = attr;
+    const grid = document.createElement("div");
+    grid.className = "unseen-alpha-grid";
+    UNSEEN_ALPHAS.forEach(alpha => {
+      grid.appendChild(createUnseenAudioItem(`α = ${alpha}`, unseenSteeredPath(unseenSpeaker, attr, alpha)));
+    });
+    section.append(heading, grid);
+    unseenSampleGrid.appendChild(section);
+  });
+}
+
+function updateUnseenSliderFill() {
+  const pct = ((unseenAlpha - 2) / 2) * 100;
+  unseenSlider.style.setProperty("--fill", pct + "%");
+}
+
+function renderUnseenAll() {
+  renderUnseenSpeakerButtons();
+  renderUnseenAttrButtons();
+  renderUnseenPlayers();
+  renderUnseenGrid();
+  updateUnseenSliderFill();
+}
+
+unseenSlider.addEventListener("input", () => {
+  unseenAlpha = parseInt(unseenSlider.value, 10);
+  renderUnseenPlayers();
+  updateUnseenSliderFill();
+});
+
+renderUnseenAll();
+
+// Original demo: keep unchanged.
 // Available demo data: attribute -> genders -> { text }
 const DATA = {
   Bright:   { female: { text: "The Norsemen considered the rainbow as a bridge over which the gods passed from the earth to their home in the sky." },
